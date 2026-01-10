@@ -6,6 +6,7 @@ import uvicorn
 from datetime import datetime, timedelta
 from jose import jwt, JWTError
 from typing import List
+from pydantic import BaseModel
 
 from database import engine, get_db, Base
 from models import User, ScheduledPost
@@ -21,12 +22,14 @@ app = FastAPI(title="Social Scheduler API")
 # CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[
+        "http://localhost:5173",
+        "https://expert-space-yodel-p47rp4vwr5qc6wvx-5173.app.github.dev"
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
 security = HTTPBearer()
 
 # Configuración JWT
@@ -57,11 +60,17 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(securit
 def root():
     return {"message": "Social Scheduler API", "status": "running"}
 
+class LoginRequest(BaseModel):
+    twitter_username: str
+    twitter_token: str
+    twitter_secret: str
+
 @app.post("/auth/login")
-def login(twitter_username: str, twitter_token: str, twitter_secret: str, db: Session = Depends(get_db)):
-    """Simula login con Twitter. En producción usarías OAuth real."""
-    
-    # Buscar o crear usuario
+def login(body: LoginRequest, db: Session = Depends(get_db)):
+    twitter_username = body.twitter_username
+    twitter_token = body.twitter_token
+    twitter_secret = body.twitter_secret
+
     user = db.query(User).filter(User.twitter_username == twitter_username).first()
     if not user:
         user = User(
@@ -76,12 +85,16 @@ def login(twitter_username: str, twitter_token: str, twitter_secret: str, db: Se
         user.twitter_token = twitter_token
         user.twitter_secret = twitter_secret
         db.commit()
-    
-    # Crear JWT token
+
     token_data = {"sub": str(user.id)}
     token = jwt.encode(token_data, SECRET_KEY, algorithm=ALGORITHM)
-    
-    return {"access_token": token, "token_type": "bearer", "user": {"id": user.id, "username": user.twitter_username}}
+
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user": {"id": user.id, "username": user.twitter_username}
+    }
+
 
 @app.get("/me", response_model=UserResponse)
 def get_me(current_user: User = Depends(get_current_user)):
